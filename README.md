@@ -26,7 +26,7 @@ Each photo costs roughly a cent or two on Opus 5.5, and less on Sonnet or Haiku.
 ### Option A: GitHub (no installs needed)
 1. Create a new GitHub repository and push this folder to it.
 2. The included workflow (`.github/workflows/build-apk.yml`) builds on every push.
-3. Open the repo's **Actions** tab → latest run → download **CaloryAI-debug-apk** (a zip with `app-debug.apk`).
+3. Open the repo's **Releases** page and download `CaloryAI-debug.apk` from the "latest" release (it is also kept as a zip under the **Actions** tab).
 
 ### Option B: Android Studio
 1. Install Android Studio from https://developer.android.com/studio.
