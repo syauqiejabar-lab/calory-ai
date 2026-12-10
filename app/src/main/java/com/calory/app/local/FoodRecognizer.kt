@@ -74,7 +74,8 @@ class FoodRecognizer private constructor(
         src.recycle()
 
         return scores.indices
-            .filter { labels[it] != null }
+            // Skip unnamed entries (raw "/g/..." ids) so the user only sees real dish names.
+            .filter { labels[it] != null && !labels[it]!!.startsWith("/") }
             .sortedByDescending { scores[it] }
             .take(topK)
             .map { FoodPrediction(labels.getValue(it), scores[it]) }
