@@ -1,3 +1,7 @@
+import java.net.HttpURLConnection
+import java.net.URI
+import java.util.zip.GZIPInputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -94,14 +98,14 @@ val downloadFoodModel by tasks.registering {
         fun fetch(url: String): ByteArray {
             var current = url
             repeat(8) {
-                val conn = java.net.URI(current).toURL().openConnection() as java.net.HttpURLConnection
+                val conn = URI(current).toURL().openConnection() as HttpURLConnection
                 conn.instanceFollowRedirects = false
                 conn.connectTimeout = 30_000
                 conn.readTimeout = 120_000
                 conn.setRequestProperty("User-Agent", "calory-ai-build")
                 val code = conn.responseCode
                 if (code in 300..399) {
-                    current = java.net.URI(current).resolve(conn.getHeaderField("Location")).toString()
+                    current = URI(current).resolve(conn.getHeaderField("Location")).toString()
                     conn.disconnect()
                     return@repeat
                 }
@@ -115,7 +119,7 @@ val downloadFoodModel by tasks.registering {
 
         /** Pulls the first .tflite file out of a .tar.gz archive. */
         fun extractTflite(gz: ByteArray): ByteArray? {
-            val tar = java.util.zip.GZIPInputStream(gz.inputStream()).use { it.readBytes() }
+            val tar = GZIPInputStream(gz.inputStream()).use { it.readBytes() }
             var pos = 0
             while (pos + 512 <= tar.size) {
                 val name = String(tar, pos, 100, Charsets.US_ASCII).trimEnd('\u0000', ' ')
