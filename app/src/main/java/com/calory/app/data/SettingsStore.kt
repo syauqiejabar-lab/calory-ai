@@ -5,7 +5,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class AiEngine(val label: String, val description: String) {
+    ON_DEVICE("On-device (free)", "Runs on your phone. Works offline, no account or key needed."),
+    CLAUDE("Claude AI", "More accurate, handles mixed plates. Needs your own Claude API key."),
+}
+
 data class AppSettings(
+    val engine: AiEngine = AiEngine.ON_DEVICE,
     val apiKey: String = "",
     val model: AiModel = AiModel.OPUS,
     val calorieGoal: Int = 2000,
@@ -31,6 +37,8 @@ class SettingsStore(context: Context) {
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     private fun read() = AppSettings(
+        engine = runCatching { AiEngine.valueOf(prefs.getString("engine", AiEngine.ON_DEVICE.name)!!) }
+            .getOrDefault(AiEngine.ON_DEVICE),
         apiKey = prefs.getString("api_key", "") ?: "",
         model = runCatching { AiModel.valueOf(prefs.getString("model", AiModel.OPUS.name)!!) }
             .getOrDefault(AiModel.OPUS),
@@ -42,6 +50,7 @@ class SettingsStore(context: Context) {
 
     fun save(s: AppSettings) {
         prefs.edit()
+            .putString("engine", s.engine.name)
             .putString("api_key", s.apiKey.trim())
             .putString("model", s.model.name)
             .putInt("calorie_goal", s.calorieGoal)

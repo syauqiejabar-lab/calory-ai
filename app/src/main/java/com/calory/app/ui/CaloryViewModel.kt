@@ -7,7 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.calory.app.ai.FoodAnalysisException
 import com.calory.app.ai.FoodAnalyzer
 import com.calory.app.ai.ImageUtils
+import com.calory.app.data.AiEngine
 import com.calory.app.data.AppSettings
+import com.calory.app.local.FoodPrediction
+import com.calory.app.local.FoodRecognizer
+import com.calory.app.local.NutritionDb
+import com.calory.app.local.NutritionInfo
 import com.calory.app.data.FoodItem
 import com.calory.app.data.MealEntry
 import com.calory.app.data.MealRepository
@@ -71,6 +76,9 @@ data class MealDraft(
     val analyzing: Boolean = false,
     val error: String? = null,
     val notFood: Boolean = false,
+    /** On-device matches (best first) so the user can switch to the right dish. */
+    val predictions: List<FoodPrediction> = emptyList(),
+    val usedOnDevice: Boolean = false,
 ) {
     val totalCalories: Int get() = items.sumOf { it.calories.toDoubleOrNull()?.toInt() ?: 0 }
 }
@@ -122,23 +130,79 @@ class CaloryViewModel(app: Application) : AndroidViewModel(app) {
         val current = _draft.value ?: return
         val bytes = current.photoBytes ?: return
         val s = settings.value
-        if (s.apiKey.isBlank()) {
-            _draft.update {
-                it?.copy(
+        _draft.update { it?.copy(analyzing = true, error = null, notFood = false) }
+        if (s.engine == AiEngine.CLAUDE && s.apiKey.isNotBlank()) runClaude(bytes, current.hint, s)
+        else runOnDevice(bytes)
+    }
+
+    private suspend fun runOnDevice(bytes: ByteArray) {
+        try {
+            val preds = withContext(Dispatchers.Default) {
+                FoodRecognizer.get(getApplication()).classify(bytes, topK = 6)
+            }
+            val top = preds.firstOrNull()
+            if (top == null || top.label.startsWith("__")) {
+                _draft.update {
+                    it?.copy(
+                        analyzing = false, notFood = true, usedOnDevice = true,
+                        predictions = preds.filterNot { p -> p.label.startsWith("__") },
+                    )
+                }
+                return
+            }
+            val foods = preds.filterNot { it.label.startsWith("__") }
+            val info = NutritionDb.lookup(top.label)
+            _draft.update { d ->
+                d?.copy(
                     analyzing = false,
-                    error = "Add your Claude API key in Settings to use AI analysis. You can still enter this meal by hand.",
+                    usedOnDevice = true,
+                    predictions = foods,
+                    title = info.name,
+                    items = listOf(info.toEditable()),
+                    confidence = when {
+                        top.score >= 0.6f -> "high"
+                        top.score >= 0.3f -> "medium"
+                        else -> "low"
+                    },
+                    notes = if (info.estimated) {
+                        "Recognized on your phone. Calories are a rough guess for this kind of dish, so please check them."
+                    } else {
+                        "Recognized on your phone. Numbers are for a typical serving (${info.serving}), so adjust if yours differs."
+                    },
                 )
             }
-            return
+        } catch (e: Exception) {
+            _draft.update {
+                it?.copy(analyzing = false, error = "On-device recognition failed (${e.message}). You can enter this meal by hand.")
+            }
         }
-        _draft.update { it?.copy(analyzing = true, error = null, notFood = false) }
+    }
+
+    /** User tapped a different on-device match: swap the first item for that dish. */
+    fun choosePrediction(label: String) {
+        val info = NutritionDb.lookup(label)
+        updateDraft { d ->
+            val rest = d.items.drop(1)
+            d.copy(title = info.name, items = listOf(info.toEditable()) + rest)
+        }
+    }
+
+    /** Add a food picked from the offline food list. */
+    fun addFromDb(info: NutritionInfo) = updateDraft { d ->
+        val items = d.items.filterNot { it.name.isBlank() && it.calories.isBlank() } + info.toEditable()
+        d.copy(items = items, title = d.title.ifBlank { info.name })
+    }
+
+    private suspend fun runClaude(bytes: ByteArray, hint: String, s: AppSettings) {
         try {
             val result = withContext(Dispatchers.IO) {
-                FoodAnalyzer(s.apiKey, s.model.id).analyze(bytes, current.hint)
+                FoodAnalyzer(s.apiKey, s.model.id).analyze(bytes, hint)
             }
             _draft.update { d ->
                 d?.copy(
                     analyzing = false,
+                    usedOnDevice = false,
+                    predictions = emptyList(),
                     notFood = !result.isFood,
                     title = result.mealTitle,
                     items = result.items.map {
@@ -225,6 +289,15 @@ class CaloryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteMeal(id: String) = viewModelScope.launch { repo.delete(id) }
 }
+
+fun NutritionInfo.toEditable() = EditableItem(
+    name = name,
+    portion = serving,
+    calories = calories.toString(),
+    protein = proteinG.fmt(),
+    carbs = carbsG.fmt(),
+    fat = fatG.fmt(),
+)
 
 fun defaultMealType(time: LocalTime = LocalTime.now()): MealType = when (time.hour) {
     in 4..10 -> MealType.BREAKFAST

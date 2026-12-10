@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.calory.app.data.AiEngine
 import com.calory.app.data.AiModel
 import kotlinx.coroutines.delay
 
@@ -47,6 +48,7 @@ fun SettingsScreen(vm: CaloryViewModel) {
     val current by vm.settings.collectAsStateWithLifecycle()
     val uri = LocalUriHandler.current
 
+    var engine by remember(current) { mutableStateOf(current.engine) }
     var apiKey by remember(current) { mutableStateOf(current.apiKey) }
     var showKey by remember { mutableStateOf(false) }
     var model by remember(current) { mutableStateOf(current.model) }
@@ -69,6 +71,24 @@ fun SettingsScreen(vm: CaloryViewModel) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
 
         Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Food recognition", style = MaterialTheme.typography.titleMedium)
+                AiEngine.entries.forEach { e ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected = engine == e, onClick = { engine = e }),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = engine == e, onClick = { engine = e })
+                        Column {
+                            Text(e.label)
+                            Text(e.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (engine == AiEngine.CLAUDE) Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Claude API", style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -138,6 +158,7 @@ fun SettingsScreen(vm: CaloryViewModel) {
             onClick = {
                 vm.saveSettings(
                     current.copy(
+                        engine = engine,
                         apiKey = apiKey,
                         model = model,
                         calorieGoal = calories.toIntOrNull()?.coerceIn(500, 10000) ?: current.calorieGoal,

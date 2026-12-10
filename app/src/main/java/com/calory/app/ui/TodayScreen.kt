@@ -100,26 +100,6 @@ fun TodayScreen(vm: CaloryViewModel, onOpenReview: () -> Unit, onOpenSettings: (
                 Text("Today", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             }
 
-            if (settings.apiKey.isBlank()) {
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text("Add your Claude API key", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "The AI food scanner needs your own key from console.anthropic.com. Manual logging works without it.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Button(onClick = onOpenSettings) {
-                                Icon(Icons.Default.Key, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Open Settings")
-                            }
-                        }
-                    }
-                }
-            }
-
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(
@@ -163,7 +143,7 @@ fun TodayScreen(vm: CaloryViewModel, onOpenReview: () -> Unit, onOpenSettings: (
             if (todayMeals.isEmpty()) {
                 item {
                     Text(
-                        "Nothing logged yet. Tap \"Snap food\" to photograph your meal and let AI count the calories.",
+                        "Nothing logged yet. Tap \"Snap food\" to photograph your meal and the app will recognize it and count the calories.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -1,6 +1,15 @@
 package com.calory.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ListItem
+import com.calory.app.local.NutritionDb
+import com.calory.app.local.NutritionInfo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,12 +67,13 @@ import coil.compose.AsyncImage
 import com.calory.app.data.MealType
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReviewScreen(vm: CaloryViewModel, onClose: () -> Unit) {
     val draft by vm.draft.collectAsStateWithLifecycle()
     val d = draft
     var confirmDelete by remember { mutableStateOf(false) }
+    var showFoodSearch by remember { mutableStateOf(false) }
 
     val close = {
         vm.discardDraft()
@@ -169,7 +179,8 @@ fun ReviewScreen(vm: CaloryViewModel, onClose: () -> Unit) {
             if (d.notFood) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     Text(
-                        "Claude didn't find any food in this photo. Add a hint below and try again, or enter items by hand.",
+                        if (d.usedOnDevice) "No food recognized in this photo. Pick a dish below, choose one from the food list, or enter it by hand."
+                        else "Claude didn't find any food in this photo. Add a hint below and try again, or enter items by hand.",
                         modifier = Modifier.padding(16.dp),
                     )
                 }
@@ -182,7 +193,10 @@ fun ReviewScreen(vm: CaloryViewModel, onClose: () -> Unit) {
                         Spacer(Modifier.width(8.dp))
                         Column {
                             d.confidence?.let {
-                                Text("AI estimate · ${it} confidence", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    (if (d.usedOnDevice) "On-device estimate" else "Claude estimate") + " · $it confidence",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                             d.notes?.takeIf { it.isNotBlank() }?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
@@ -196,7 +210,23 @@ fun ReviewScreen(vm: CaloryViewModel, onClose: () -> Unit) {
                 }
             }
 
-            if (d.photoBytes != null && !d.analyzing) {
+            if (d.usedOnDevice && d.predictions.isNotEmpty() && !d.analyzing) {
+                Text("Not right? Tap the correct dish:", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    d.predictions.forEach { p ->
+                        val selected = d.items.firstOrNull()?.name.equals(
+                            p.label.replace('_', ' ').replaceFirstChar { it.uppercase() }, ignoreCase = true
+                        )
+                        FilterChip(
+                            selected = selected,
+                            onClick = { vm.choosePrediction(p.label) },
+                            label = { Text("${p.label.replace('_', ' ')} ${(p.score * 100).toInt()}%") },
+                        )
+                    }
+                }
+            }
+
+            if (d.photoBytes != null && !d.analyzing && !d.usedOnDevice) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = d.hint,
@@ -220,7 +250,7 @@ fun ReviewScreen(vm: CaloryViewModel, onClose: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MealType.entries.forEach { type ->
                     FilterChip(
                         selected = d.mealType == type,
@@ -240,13 +270,27 @@ fun ReviewScreen(vm: CaloryViewModel, onClose: () -> Unit) {
                 )
             }
 
-            OutlinedButton(onClick = { vm.addItem() }, enabled = !d.analyzing) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Add item")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showFoodSearch = true }, enabled = !d.analyzing) {
+                    Icon(Icons.Default.Search, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Food list")
+                }
+                OutlinedButton(onClick = { vm.addItem() }, enabled = !d.analyzing) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Blank item")
+                }
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (showFoodSearch) {
+        FoodSearchDialog(
+            onPick = { vm.addFromDb(it); showFoodSearch = false },
+            onDismiss = { showFoodSearch = false },
+        )
     }
 
     if (confirmDelete) {
@@ -333,4 +377,40 @@ private fun String.filterNumber(): String {
     val cleaned = replace(',', '.').filter { it.isDigit() || it == '.' }
     val firstDot = cleaned.indexOf('.')
     return if (firstDot < 0) cleaned else cleaned.substring(0, firstDot + 1) + cleaned.substring(firstDot + 1).replace(".", "")
+}
+
+@Composable
+private fun FoodSearchDialog(onPick: (NutritionInfo) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val results = if (query.isBlank()) NutritionDb.all.take(30) else NutritionDb.search(query, 30)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add from food list") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search, e.g. laksa") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(results, key = { it.name + it.serving }) { f ->
+                        ListItem(
+                            headlineContent = { Text(f.name) },
+                            supportingContent = { Text("${f.serving} · P ${f.proteinG.toInt()}g C ${f.carbsG.toInt()}g F ${f.fatG.toInt()}g") },
+                            trailingContent = { Text("${f.calories} kcal") },
+                            modifier = Modifier.clickable { onPick(f) },
+                        )
+                    }
+                    if (results.isEmpty()) {
+                        item { Text("No match. Use \"Blank item\" to type it in.", modifier = Modifier.padding(8.dp)) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
